@@ -11,7 +11,6 @@ export interface ModelPickerOptions {
 	models: RawModel[];
 	/** Model ids that start out checked. Unknown ids are ignored. */
 	selectedIds?: Iterable<string>;
-	initialQuery?: string;
 	maxVisible?: number;
 	onChange: () => void;
 	onDone: (choice: ModelPickerChoice | null) => void;
@@ -56,7 +55,7 @@ export class ModelPicker {
 		this.maxVisible = Math.max(1, options.maxVisible ?? 12);
 		this.onChange = options.onChange;
 		this.onDone = options.onDone;
-		this.query = options.initialQuery ?? "";
+		this.query = "";
 		const available = new Set(options.models.map((model) => model.id));
 		for (const id of options.selectedIds ?? []) {
 			if (available.has(id)) this.selected.add(id);

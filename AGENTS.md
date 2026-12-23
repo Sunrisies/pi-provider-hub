@@ -9,10 +9,11 @@
 
 ## 开发约束
 
-- 运行环境 Node >= 20，无构建步骤，`package.json` 的 `files` 决定发布内容（`index.ts`、`src/`、`scripts/`、`README.md`、`LICENSE`），`test/` 不发布。
+- 运行环境 Node >= 20，无构建步骤，`package.json` 的 `files` 决定发布内容（`index.ts`、`src/`、`README.md`、`LICENSE`），`test/` 和 `scripts/` 不发布（`scripts/build-catalog.mjs` 仅仓库内维护目录快照用）。
 - 发版前必须全绿：
-  - `npm test`（当前 64 个用例）
+  - `npm test`（当前 65 个用例，含 `test/pi-smoke.test.ts` 用真实 pi 1.8.0 CLI 在临时 agent 目录加载扩展并校验 `--list-models`）
   - `npm run typecheck`
+- `@earendil-works/pi-coding-agent` 和 `@earendil-works/pi-tui` 的 devDependency 固定为与运行时一致的 `1.8.0`；升级 pi 时同步它们并重跑测试。
 - 模型元数据目录来自 models.dev 快照：`npm run build:catalog` 重新生成 `src/catalog-data.ts`（或 `node scripts/build-catalog.mjs <本地 api.json>`）。
 - 修改扩展后想在本机 pi 里实测：把 `src/`、`index.ts`、`package.json`、`README.md` 同步到上面的“调试副本”，重启 pi。调试副本不在仓库里，不要提交。
 

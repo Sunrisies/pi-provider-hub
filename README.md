@@ -192,10 +192,13 @@ node test/probe.test.ts
 node test/flow.test.ts
 node test/catalog.test.ts
 node test/picker.test.ts
+node test/pi-smoke.test.ts
 ```
 
-共 64 个用例：`store` 10、`discovery` 17、`infer` 8、`probe` 10、`flow` 8、`catalog` 4、`picker` 7（含本地 HTTP mock 走完整的添加 + 测试连接流程）。
+共 65 个用例：`store` 10、`discovery` 17、`infer` 8、`probe` 10、`flow` 8、`catalog` 4、`picker` 7、`pi-smoke` 1（含本地 HTTP mock 走完整的添加 + 测试连接流程，以及用真实 pi 1.8.0 CLI 加载本扩展并检查 `--list-models` 输出）。
 单测覆盖：URL 规范化、候选端点、响应解析、非对话模型过滤、关键词筛选、元数据推断与目录覆盖、能力字段三态（接口明确 `false` vs 未返回）、勾选列表的键盘操作/滚动/搜索与勾选状态保持、配置读写与损坏恢复、鉴权重试、四种协议的请求构造与连接测试。
+
+`pi-smoke` 会在临时 agent 目录里用本地 devDependency 的 pi CLI（`--no-extensions -e index.ts --offline --list-models`）实际加载扩展，不读写你的真实 `~/.pi/agent` 配置，也不联网；未安装 devDependencies 时会自动跳过。
 
 ## 类型检查（编辑器环境）
 
@@ -207,7 +210,7 @@ npm run typecheck    # tsc --noEmit
 之前编辑器报类型错误，是因为缺少 `tsconfig.json` 和本地类型依赖：
 
 - 源码按 pi 的 jiti 加载方式直接写 `./src/flows.ts`，默认的 TS 配置会报 “An import path can only end with a '.ts' extension…”；现在 `tsconfig.json` 开了 `allowImportingTsExtensions` + `noEmit`。
-- 默认的 `node10` 模块解析找不到 `@earendil-works/pi-coding-agent` 的类型；现在用 `module`/`moduleResolution: NodeNext`，并把它装成 devDependency（运行时仍由 pi 通过 `peerDependencies` 提供，不会打进包）。
+- 默认的 `node10` 模块解析找不到 `@earendil-works/pi-coding-agent` 的类型；现在用 `module`/`moduleResolution: NodeNext`，并将 `@earendil-works/pi-coding-agent` 与 `@earendil-works/pi-tui` 固定为与当前 pi 运行时一致的 `1.8.0`（devDependency，运行时由 pi 通过别名/`peerDependencies` 提供，不会打进包）。
 - VS Code 若仍标红：命令面板执行 “TypeScript: Select TypeScript Version” → “Use Workspace Version”，并确认打开的是 `pi-provider-hub` 目录（或包含它的工作区），让 TS Server 用上这份 `tsconfig.json`。
 
 ## 发布
@@ -220,7 +223,7 @@ npm publish --access public
 git push --follow-tags
 ```
 
-`pi install` 安装的是 npm 包，`pi.dev/packages` 会自动收录（只需 `keywords` 里有 `pi-package`）。想用自己的作用域，把 `name` 改成 `@your-scope/pi-provider-hub`，发布用 `npm publish --access public`，安装命令同步替换。发布前可用 `npm pack --dry-run` 预览会打进去的文件（`test/` 不会发布）。
+`pi install` 安装的是 npm 包，`pi.dev/packages` 会自动收录（只需 `keywords` 里有 `pi-package`）。想用自己的作用域，把 `name` 改成 `@your-scope/pi-provider-hub`，发布用 `npm publish --access public`，安装命令同步替换。发布前可用 `npm pack --dry-run` 预览会打进去的文件（`test/` 和 `scripts/` 不会发布，目录重建脚本只在仓库里使用）。
 
 ## 已知限制
 
