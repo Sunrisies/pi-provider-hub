@@ -2,13 +2,13 @@ import type { ExtensionAPI, ExtensionCommandContext, ProviderConfig } from "@ear
 import {
 	DiscoveryError,
 	fetchModels,
-	filterModels,
 	normalizeBaseUrl,
 	providerBaseUrl,
 	type FetchResult,
 	type RawModel,
 } from "./discovery.ts";
 import { toStoredModel } from "./infer.ts";
+import { ModelPicker, type ModelPickerChoice } from "./picker.ts";
 import { probeModel } from "./probe.ts";
 import {
 	configPath,
@@ -83,7 +83,7 @@ function describeProvider(provider: StoredProvider): string {
 		`协议：${provider.api}`,
 		`密钥：${maskKey(provider.apiKey)}`,
 		`模型：${provider.models.length} 个`,
-		`筛选：${provider.filter || "（全部）"}`,
+		`筛选：${provider.filter || "（无）"}`,
 		`更新：${updated}`,
 	].join("\n");
 }
@@ -136,7 +136,6 @@ async function confirmImport(
 	ctx: ExtensionCommandContext,
 	result: FetchResult,
 	selected: RawModel[],
-	expression: string,
 ): Promise<boolean> {
 	const preview = selected
 		.slice(0, 12)
@@ -144,37 +143,32 @@ async function confirmImport(
 		.join("\n");
 	const extra = selected.length > 12 ? `\n… 另有 ${selected.length - 12} 个` : "";
 	const skipped = result.skipped > 0 ? `\n跳过 ${result.skipped} 个非对话模型` : "";
-	const filter = expression ? expression : "（全部）";
 	return ctx.ui.confirm(
 		`导入 ${selected.length} 个模型？`,
-		`${preview}${extra}${skipped}\n筛选：${filter}\n接口：${result.api}`,
+		`${preview}${extra}${skipped}\n已选 ${selected.length} / 共获取 ${result.models.length} 个可用模型\n接口：${result.api}`,
 	);
 }
 
-async function chooseFilter(
+async function chooseModels(
 	ctx: ExtensionCommandContext,
 	result: FetchResult,
-	initialFilter: string,
-): Promise<{ selected: RawModel[]; expression: string } | undefined> {
-	let expression = initialFilter;
-	for (let attempt = 0; attempt < 3; attempt++) {
-		const title =
-			attempt === 0
-				? `已获取 ${result.models.length} 个模型 · 筛选关键词`
-				: "筛选后没有模型，请换个关键词";
-		const input = await ctx.ui.input(
-			title,
-			attempt === 0
-				? "留空=全部；可用逗号/空格分隔，例如 claude,gpt；-word 排除"
-				: "留空=全部，例如 claude,gpt,-embedding",
-		);
-		if (input === undefined) return undefined;
-		expression = input.trim();
-		const selected = filterModels(result.models, expression);
-		if (selected.length > 0) return { selected, expression };
-		ctx.ui.notify("这个关键词没有匹配到模型。", "warning");
-	}
-	return undefined;
+	title: string,
+	selectedIds?: Iterable<string>,
+): Promise<ModelPickerChoice | undefined> {
+	const choice = await ctx.ui.custom<ModelPickerChoice | null>(
+		(tui, _theme, _keybindings, done) => {
+			const rows = tui.terminal?.rows ?? 30;
+			return new ModelPicker({
+				title,
+				models: result.models,
+				selectedIds,
+				maxVisible: Math.max(5, Math.min(18, rows - 10)),
+				onChange: () => tui.requestRender(),
+				onDone: done,
+			});
+		},
+	);
+	return choice ?? undefined;
 }
 
 async function refreshProvider(
@@ -182,34 +176,26 @@ async function refreshProvider(
 	ctx: ExtensionCommandContext,
 	runtime: HubRuntime,
 	provider: StoredProvider,
-	options: { askFilter: boolean; skipConfirm?: boolean },
+	options: { skipConfirm?: boolean },
 ): Promise<void> {
 	if (!options.skipConfirm) {
 		const confirmed = await ctx.ui.confirm(
 			"刷新模型列表",
-			`重新请求 ${provider.baseUrl}，成功后替换现有 ${provider.models.length} 个模型。`,
+			`重新请求 ${provider.baseUrl}，然后重新勾选要保留的模型（当前 ${provider.models.length} 个）。`,
 		);
 		if (!confirmed) return;
 	}
 
-	let expression = provider.filter;
-	if (options.askFilter) {
-		const input = await ctx.ui.input(
-			"筛选关键词",
-			provider.filter ? `留空沿用当前：${provider.filter}` : "留空=全部，例如 claude,gpt,-embedding",
-		);
-		if (input === undefined) return;
-		if (input.trim()) expression = input.trim();
-	}
-
 	const result = await runFetch(ctx, provider);
 	if (!result) return;
-	const selected = filterModels(result.models, expression);
-	if (selected.length === 0) {
-		notifyError(ctx, `筛选后没有模型，未做修改。可用关键词共 ${result.models.length} 个。`);
-		return;
-	}
-	if (!(await confirmImport(ctx, result, selected, expression))) return;
+	const chosen = await chooseModels(
+		ctx,
+		result,
+		`勾选要保留的模型 · ${provider.name}`,
+		provider.models.map((model) => model.id),
+	);
+	if (!chosen) return;
+	if (!(await confirmImport(ctx, result, chosen.selected))) return;
 
 	const previous = {
 		models: provider.models,
@@ -217,8 +203,8 @@ async function refreshProvider(
 		updatedAt: provider.updatedAt,
 		baseUrl: provider.baseUrl,
 	};
-	provider.models = selected.map(toStoredModel);
-	provider.filter = expression;
+	provider.models = chosen.selected.map(toStoredModel);
+	provider.filter = chosen.expression;
 	provider.updatedAt = timestamp();
 	provider.baseUrl = providerBaseUrl(provider.baseUrl, result.url);
 	try {
@@ -285,7 +271,7 @@ async function editProvider(
 
 	if (changed) {
 		const refresh = await ctx.ui.confirm("刷新模型列表", "站点地址、密钥或协议已变化，是否立即重新获取模型列表？");
-		if (refresh) await refreshProvider(pi, ctx, runtime, provider, { askFilter: false, skipConfirm: true });
+		if (refresh) await refreshProvider(pi, ctx, runtime, provider, { skipConfirm: true });
 	}
 }
 
@@ -349,9 +335,9 @@ async function addProvider(
 	const result = await runFetch(ctx, { baseUrl, apiKey, api: apiChoice });
 	if (!result) return;
 
-	const chosen = await chooseFilter(ctx, result, "");
+	const chosen = await chooseModels(ctx, result, `勾选要添加的模型 · ${name}`);
 	if (!chosen) return;
-	if (!(await confirmImport(ctx, result, chosen.selected, chosen.expression))) return;
+	if (!(await confirmImport(ctx, result, chosen.selected))) return;
 
 	const provider: StoredProvider = {
 		id,
@@ -472,7 +458,7 @@ async function showProviderMenu(
 		]);
 		if (!choice || choice === "返回") return;
 		if (choice === "刷新模型列表") {
-			await refreshProvider(pi, ctx, runtime, current, { askFilter: true });
+			await refreshProvider(pi, ctx, runtime, current, {});
 			continue;
 		}
 		if (choice === "测试连接") {
@@ -609,7 +595,7 @@ export async function handleProvidersCommand(
 			const provider =
 				findProviderArg(runtime, idArg) ??
 				(await selectProvider(ctx, runtime.config.providers, "选择要刷新的站点"));
-			if (provider) await refreshProvider(pi, ctx, runtime, provider, { askFilter: true });
+			if (provider) await refreshProvider(pi, ctx, runtime, provider, {});
 			return;
 		}
 		case "edit": {

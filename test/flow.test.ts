@@ -81,6 +81,8 @@ function harness(options: {
 	base: string;
 	key: string;
 	filter: string;
+	/** Keys fed to the checkbox picker; defaults to "all models matching filter". */
+	pickKeys?: string[];
 	apiLabel?: string;
 	confirm?: boolean;
 	existingProvider?: unknown;
@@ -98,7 +100,6 @@ function harness(options: {
 				if (title.includes("站点名称")) return options.name;
 				if (title === "Base URL") return options.base;
 				if (title.includes("API Key")) return options.key;
-				if (title.includes("筛选")) return options.filter;
 				throw new Error(`unexpected input: ${title}`);
 			},
 			select: async (title: string, options: string[]) => {
@@ -107,6 +108,39 @@ function harness(options: {
 				return undefined;
 			},
 			confirm: async () => options.confirm ?? true,
+			custom: async (
+				factory: (
+					tui: { terminal: { rows: number }; requestRender: () => void },
+					theme: Record<string, never>,
+					keybindings: Record<string, never>,
+					done: (value: unknown) => void,
+				) => { handleInput?: (data: string) => void; render: (width: number) => string[] },
+			) =>
+				new Promise((resolve) => {
+					let settled = false;
+					const finish = (value: unknown) => {
+						if (settled) return;
+						settled = true;
+						resolve(value);
+					};
+					const tui = { terminal: { rows: 30 }, requestRender: () => {} };
+					const component = factory(tui, {}, {}, finish);
+					const query = options.filter.trim();
+					const preselected = /已选 (\d+)\//.exec(component.render(120).join("\n"))?.[1] ?? "0";
+					const keys =
+						options.pickKeys ??
+						(query
+							? ["/", ...Array.from(query), "\r", "a", "\r"]
+							: Number(preselected) > 0
+								? ["\r"]
+								: ["a", "\r"]);
+					queueMicrotask(() => {
+						for (const key of keys) {
+							if (settled) break;
+							component.handleInput?.(key);
+						}
+					});
+				}),
 			notify: (message: string) => notices.push(message),
 			setStatus: () => {},
 			editor: async () => {},
@@ -181,6 +215,61 @@ test("filter keywords limit which models are registered", async () => {
 		models.map((model) => model.id),
 		["mock-chat-mini"],
 	);
+});
+
+test("checkbox picker imports only the checked models", async () => {
+	agentDir = freshAgentDir();
+	const h = harness({
+		name: "Pick One",
+		base: baseUrl,
+		key: "test-key",
+		filter: "",
+		pickKeys: ["\x1b[B", " ", "\r"],
+	});
+	const runtime: HubRuntime = { agentDir, config: emptyConfig() };
+	await handleProvidersCommand(h.pi, h.ctx, runtime, "add");
+	const models = h.registered[0]!.config.models as StoredProvider["models"];
+	assert.deepEqual(
+		models.map((model) => model.id),
+		["mock-chat-pro"],
+	);
+});
+
+test("refresh picker pre-checks the models already stored on the provider", async () => {
+	agentDir = freshAgentDir();
+	const configured: HubConfig = {
+		version: 1,
+		providers: [
+			{
+				id: "mock-site",
+				name: "Mock Site",
+				baseUrl,
+				apiKey: "test-key",
+				api: "openai-completions",
+				filter: "mini",
+				models: [
+					{
+						id: "mock-chat-mini",
+						name: "mock-chat-mini",
+						reasoning: false,
+						input: ["text"],
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+						contextWindow: 128000,
+						maxTokens: 8192,
+					},
+				],
+				createdAt: "2026-01-01T00:00:00.000Z",
+				updatedAt: "2026-01-01T00:00:00.000Z",
+			},
+		],
+	};
+	saveConfig(agentDir, configured);
+	const h = harness({ name: "unused", base: "", key: "", filter: "", pickKeys: ["\r"] });
+	const runtime: HubRuntime = { agentDir, config: configured };
+	await handleProvidersCommand(h.pi, h.ctx, runtime, "refresh mock-site");
+	assert.equal(runtime.config.providers[0]!.models.length, 1);
+	assert.equal(runtime.config.providers[0]!.models[0]!.id, "mock-chat-mini");
+	assert.equal(runtime.config.providers[0]!.filter, "");
 });
 
 test("test command sends a real probe request and reports success", async () => {

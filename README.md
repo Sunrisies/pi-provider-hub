@@ -82,7 +82,7 @@ rm -rf ~/.pi/agent/extensions/pi-provider-hub
 | `/providers add` | 添加站点 |
 | `/providers list` | 查看已配置站点及详情 |
 | `/providers test [id]` | 发一条最小请求测试连接 |
-| `/providers refresh [id]` | 重新拉取模型列表 |
+| `/providers refresh [id]` | 重新拉取模型并勾选要保留的模型 |
 | `/providers edit [id]` | 修改 Base URL / Key / 协议 |
 | `/providers remove <id>` | 删除站点 |
 | `/providers path` | 显示配置文件路径 |
@@ -96,10 +96,13 @@ rm -rf ~/.pi/agent/extensions/pi-provider-hub
 3. Base URL（例如 `https://api.example.com/v1`，也可以直接填 `api.example.com`）
 4. API Key（明文输入，仅保存在本机；pi 的输入框不支持掩码）
 5. 接口协议：默认「自动检测」，也可手动指定
-6. 拉取模型 → 输入筛选关键词（留空 = 全部；逗号/空格分隔；`-word` 排除）
-7. 预览并确认 → 保存并立即注册
+6. 拉取模型 → 进入可滚动的勾选列表，用 `↑`/`↓`、`PgUp`/`PgDn`、`Home`/`End` 移动，`空格` 勾选/取消，`a` 全选/取消当前筛选结果
+7. 按 `/` 可随时输入关键词缩小列表（逗号/空格分隔多个关键词，`-word` 排除）；筛选只影响浏览，不会丢掉已勾选的模型
+8. `Enter` 确认选择（至少勾选 1 个）→ 预览并确认 → 保存并立即注册
 
-添加完成后打开 `/model` 就能看到新站点下的模型。
+添加完成后打开 `/model` 就能看到新站点下的模型。刷新模型列表时使用同一个勾选列表，并会预勾选当前站点已有的模型；取消勾选后确认即从站点中移除。`Esc` 在列表状态下取消整个操作，在搜索框里则只退出搜索编辑。
+
+> 列表按终端高度限制为最多 18 行，超出时用 `PgUp`/`PgDn` 或方向键滚动，并在底部显示当前可见区间。`filter` 字段记录确认时搜索框里的关键词，仅作记录；实际启用哪些模型以 `models` 列表为准。
 
 ## 测试连接
 
@@ -187,10 +190,12 @@ node test/discovery.test.ts
 node test/infer.test.ts
 node test/probe.test.ts
 node test/flow.test.ts
+node test/catalog.test.ts
+node test/picker.test.ts
 ```
 
-共 55 个用例：`store` 10、`discovery` 17、`infer` 8、`probe` 10、`flow` 6、`catalog` 4（含本地 HTTP mock 走完整的添加 + 测试连接流程）。
-单测覆盖：URL 规范化、候选端点、响应解析、非对话模型过滤、关键词筛选、元数据推断与目录覆盖、能力字段三态（接口明确 `false` vs 未返回）、配置读写与损坏恢复、鉴权重试、四种协议的请求构造与连接测试。
+共 64 个用例：`store` 10、`discovery` 17、`infer` 8、`probe` 10、`flow` 8、`catalog` 4、`picker` 7（含本地 HTTP mock 走完整的添加 + 测试连接流程）。
+单测覆盖：URL 规范化、候选端点、响应解析、非对话模型过滤、关键词筛选、元数据推断与目录覆盖、能力字段三态（接口明确 `false` vs 未返回）、勾选列表的键盘操作/滚动/搜索与勾选状态保持、配置读写与损坏恢复、鉴权重试、四种协议的请求构造与连接测试。
 
 ## 类型检查（编辑器环境）
 
@@ -223,4 +228,4 @@ git push --follow-tags
 - 内置目录是打包时的 models.dev 快照，更新的模型需要重新 `npm run build:catalog` 或依赖站点接口返回的元数据
 - 模型价格统一写 0（仅影响成本显示，不影响调用）
 - 输入 API Key 时无法遮挡（pi 的 `ctx.ui.input` 不支持密码模式）
-- 不提供图形面板，全部走命令 + 选择框
+- 不提供图形面板，全部走命令 + 选择框 + 终端勾选列表
