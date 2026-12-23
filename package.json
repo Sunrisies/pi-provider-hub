@@ -1,6 +1,6 @@
 {
   "name": "pi-provider-hub-multi",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "pi 扩展：多站点 API 模型来源管理，自动发现模型、测试连接并注册给 /model",
   "type": "module",
   "keywords": [
@@ -26,6 +26,7 @@
   "files": [
     "index.ts",
     "src",
+    "scripts",
     "README.md",
     "LICENSE"
   ],
@@ -42,7 +43,8 @@
   },
   "scripts": {
     "test": "node --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:catalog": "node scripts/build-catalog.mjs"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "^0.84.4",

@@ -12,7 +12,7 @@ pi 扩展：把多个 API 站点集中管理在一个文件里，自动拉取模
 - 输入站点名称 + Base URL + API Key 即可自动发现模型
 - 自动探测鉴权方式（Bearer / x-api-key / x-goog-api-key）与版本路径（`/v1/models`、`/models`）
 - 自动跳过 embedding / 语音 / 图像生成等非对话模型
-- 模型元数据（上下文长度、是否支持图片、是否推理模型）优先取接口返回值，缺失时按名称推断
+- 模型元数据（上下文长度、最大输出、是否支持图片、是否推理模型）优先取接口返回值，缺失时查随包内置的 models.dev 模型目录（2,680 个当前在售模型），最后才按名称推断
 - 启动时不联网：注册上次成功发现的模型；新增、刷新、删除即时生效
 - 内置连接测试：对指定模型发一条最小请求，返回延迟与回复
 
@@ -154,6 +154,24 @@ rm -rf ~/.pi/agent/extensions/pi-provider-hub
 - 超时 15 秒；失败时提示每条候选端点的状态
 - 文本里的 `$` 与开头的 `!` 会被转义，避免被 pi 当作环境变量或命令执行
 
+## 模型元数据怎么来
+
+不同中转站的 `/models` 返回的字段差别很大：有的只给 `id`，有的只给上下文长度。每个字段按以下顺序取值，前一层拿到有效值就不再往下走：
+
+1. **接口返回值**：`context_window` / `context_length` / `inputTokenLimit` 等，以及 `supported_parameters`、`input_modalities` 等能力字段。接口明确返回 `false` 也会被尊重。
+2. **内置模型目录**：`src/catalog-data.ts`，由 [models.dev](https://models.dev) 的 `api.json` 生成（当前快照：2026-12-23，2680 个去重模型）。同一模型 id 在官网和多个中转站同时出现时优先采用其一方式数据。查找时会自动忽略 `cn:` / `models/` / `vendor/` 前缀、日期快照后缀（`-20260205`、`-0731`）以及分隔符差异（`hy4flash` = `hy4-flash`）；`auto` 这类路由伪模型不会匹配。覆盖范围包括 OpenAI GPT-5/6、Claude 4.5–5.6、Gemini 3–4、DeepSeek V4/V4.1、GLM-5.x、Kimi K3/K3.1、MiMo v2.6、MiniMax M3/M4、Step-5、SenseNova 等。
+3. **名称规则**：内置目录没收录的别名或私有型号，用 `src/infer.ts` 里少量按版本区分的家族规则推断。
+4. **保守默认值**：`131072` 上下文、`8192` 输出（推断为推理模型时 `16384`）。
+
+刷新目录快照（models.dev 更新或发布新版本前）：
+
+```bash
+npm run build:catalog                      # 直接拉取 https://models.dev/api.json
+node scripts/build-catalog.mjs api.json    # 或用本地已下载的文件
+```
+
+改完目录或本插件后，已有站点里旧的错误元数据不会自动覆盖，需要执行一次 `/providers refresh <id>`（刷新会重新拉取并按同样的顺序计算）。
+
 ## 开发与测试
 
 ```bash
@@ -171,8 +189,8 @@ node test/probe.test.ts
 node test/flow.test.ts
 ```
 
-共 45 个用例：`store` 10、`discovery` 14、`infer` 5、`probe` 10、`flow` 6（含本地 HTTP mock 走完整的添加 + 测试连接流程）。
-单测覆盖：URL 规范化、候选端点、响应解析、非对话模型过滤、关键词筛选、元数据推断、密钥转义、配置读写与损坏恢复、鉴权重试、四种协议的请求构造与连接测试。
+共 55 个用例：`store` 10、`discovery` 17、`infer` 8、`probe` 10、`flow` 6、`catalog` 4（含本地 HTTP mock 走完整的添加 + 测试连接流程）。
+单测覆盖：URL 规范化、候选端点、响应解析、非对话模型过滤、关键词筛选、元数据推断与目录覆盖、能力字段三态（接口明确 `false` vs 未返回）、配置读写与损坏恢复、鉴权重试、四种协议的请求构造与连接测试。
 
 ## 类型检查（编辑器环境）
 
@@ -202,6 +220,7 @@ git push --follow-tags
 ## 已知限制
 
 - 预览与注册使用插件内保存的模型列表；刷新不会自动联系模型详情接口
+- 内置目录是打包时的 models.dev 快照，更新的模型需要重新 `npm run build:catalog` 或依赖站点接口返回的元数据
 - 模型价格统一写 0（仅影响成本显示，不影响调用）
 - 输入 API Key 时无法遮挡（pi 的 `ctx.ui.input` 不支持密码模式）
 - 不提供图形面板，全部走命令 + 选择框

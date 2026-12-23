@@ -247,3 +247,43 @@ test("providerBaseUrl only promotes a bare host to the discovered versioned base
 	);
 	assert.equal(providerBaseUrl("https://api.test/v1", "https://api.test/v1/models"), "https://api.test/v1");
 });
+test("parseModelList leaves capability flags undefined when the API omits them", () => {
+	const parsed = parseModelList({ data: [{ id: "deepseek-v4-flash" }, { id: "cn:kimi-k3-1", object: "model", owned_by: "gateway" }] });
+	assert.equal(parsed.models.length, 2);
+	for (const model of parsed.models) {
+		assert.equal("vision" in model, false);
+		assert.equal("reasoning" in model, false);
+	}
+});
+
+test("parseModelList keeps explicit false capability flags from the API", () => {
+	const parsed = parseModelList({
+		data: [{ id: "text-only-model", supports_vision: false, reasoning: false, context_length: 32000 }],
+	});
+	const model = parsed.models[0]!;
+	assert.equal(model.vision, false);
+	assert.equal(model.reasoning, false);
+	assert.equal(model.contextWindow, 32000);
+});
+
+test("parseModelList derives capability flags from metadata fields", () => {
+	const parsed = parseModelList({
+		data: [
+			{
+				id: "meta-rich",
+				architecture: { input_modalities: ["text"] },
+				supported_parameters: ["temperature", "tools"],
+			},
+			{
+				id: "meta-vision",
+				architecture: { input_modalities: ["text", "image"] },
+				supported_parameters: ["temperature", "reasoning"],
+			},
+		],
+	});
+	const [rich, vision] = parsed.models;
+	assert.equal(rich!.vision, false);
+	assert.equal(rich!.reasoning, false);
+	assert.equal(vision!.vision, true);
+	assert.equal(vision!.reasoning, true);
+});

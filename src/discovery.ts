@@ -198,27 +198,59 @@ function parseEntry(entry: unknown): RawModel | undefined {
 	const entryName = rawEntryName ? stripModelsPrefix(rawEntryName) : undefined;
 	const name = displayName ?? (entryName && entryName !== id ? entryName : undefined);
 	const architecture = isRecord(entry.architecture) ? entry.architecture : undefined;
-	const modalities = Array.isArray(architecture?.input_modalities)
-		? architecture.input_modalities
-		: Array.isArray(entry.input_modalities)
-			? entry.input_modalities
-			: [];
 	const capabilities = isRecord(entry.capabilities) ? entry.capabilities : undefined;
 	const topProvider = isRecord(entry.top_provider) ? entry.top_provider : undefined;
 	const supportedParameters = Array.isArray(entry.supported_parameters) ? entry.supported_parameters : [];
+	const architectureModalities = Array.isArray(architecture?.input_modalities)
+		? architecture.input_modalities
+		: undefined;
+	const topModalities = Array.isArray(entry.input_modalities) ? entry.input_modalities : undefined;
+	const modalities = architectureModalities ?? topModalities ?? [];
+	const inputList = Array.isArray(entry.input) ? entry.input : undefined;
 
-	const vision =
-		entry.supports_vision === true ||
-		capabilities?.vision === true ||
+	const visionFlag = typeof entry.supports_vision === "boolean" ? entry.supports_vision : undefined;
+	const capabilityVision = typeof capabilities?.vision === "boolean" ? capabilities.vision : undefined;
+	let vision: boolean | undefined;
+	if (
+		visionFlag === true ||
+		capabilityVision === true ||
 		modalities.includes("image") ||
-		(Array.isArray(entry.input) && entry.input.includes("image"));
+		(inputList?.includes("image") ?? false)
+	) {
+		vision = true;
+	} else if (
+		visionFlag === false ||
+		capabilityVision === false ||
+		architectureModalities !== undefined ||
+		topModalities !== undefined ||
+		inputList !== undefined
+	) {
+		vision = false;
+	}
 
-	const reasoning =
-		entry.reasoning === true ||
+	const reasoningFlag = typeof entry.reasoning === "boolean" ? entry.reasoning : undefined;
+	const capabilityReasoning = typeof capabilities?.reasoning === "boolean" ? capabilities.reasoning : undefined;
+	const supportedReasoning =
+		supportedParameters.includes("reasoning") || supportedParameters.includes("reasoning_effort");
+	let reasoning: boolean | undefined;
+	if (
+		reasoningFlag === true ||
 		entry.reasoning_effort === true ||
-		capabilities?.reasoning === true ||
-		supportedParameters.includes("reasoning") ||
-		supportedParameters.includes("reasoning_effort");
+		capabilityReasoning === true ||
+		supportedReasoning
+	) {
+		reasoning = true;
+	} else if (
+		reasoningFlag === false ||
+		entry.reasoning_effort === false ||
+		capabilityReasoning === false ||
+		supportedParameters.length > 0
+	) {
+		// Only treat a negative as explicit when the response actually carried
+		// capability metadata; a bare { id } list must stay undefined so the
+		// catalog / name fallbacks can fill it in.
+		reasoning = false;
+	}
 
 	return {
 		id,
@@ -238,8 +270,8 @@ function parseEntry(entry: unknown): RawModel | undefined {
 			entry.max_completion_tokens,
 			topProvider?.max_completion_tokens,
 		),
-		vision,
-		reasoning,
+		...(vision !== undefined ? { vision } : {}),
+		...(reasoning !== undefined ? { reasoning } : {}),
 	};
 }
 
